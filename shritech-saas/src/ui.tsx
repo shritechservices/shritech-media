@@ -162,7 +162,7 @@ export function Field({ label, value, onChange, placeholder, multiline, secure, 
       <View style={{ flexDirection: 'row', alignItems: multiline ? 'flex-start' : 'center', backgroundColor: t.card2, borderRadius: 14, borderWidth: 1.5, borderColor: f ? t.green : t.line, paddingHorizontal: 14 }}>
         <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={t.mut} secureTextEntry={secure} multiline={multiline} keyboardType={keyboard}
           onFocus={() => setF(true)} onBlur={() => setF(false)} autoCapitalize="none"
-          style={{ flex: 1, fontFamily: F.r, fontSize: 15, color: t.text, paddingVertical: 12, minHeight: multiline ? 120 : undefined, textAlignVertical: multiline ? 'top' : 'center', outlineStyle: 'none' } as any} />
+          style={{ flex: 1, minWidth: 0, width: '100%', fontFamily: F.r, fontSize: 15, color: t.text, paddingVertical: 12, minHeight: multiline ? 120 : undefined, textAlignVertical: multiline ? 'top' : 'center', outlineStyle: 'none' } as any} />
         {right}
       </View>
     </View>

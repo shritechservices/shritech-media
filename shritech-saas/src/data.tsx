@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { api } from './api';
-import type { Post } from './types';
+import type { Features, FeatureKey, Post } from './types';
 
 export function useOverview(range: () => { from: string; to: string }, deps: any[] = []) {
   const [posts, setPosts] = useState<Post[]>([]); const [upcoming, setUp] = useState(0);
@@ -15,10 +15,16 @@ export function useOverview(range: () => { from: string; to: string }, deps: any
   return { posts, upcoming, loading, refreshing, failed, reload: () => load(true) };
 }
 
-export type Me = { user: { id: string; email: string; name: string | null; role: 'owner' | 'member'; has_password?: boolean }; tenant: { id: string; name: string; status: string; plan: string; valid_till: string | null; post_quota: number; used_this_month: number; page_name: string | null; ig_username: string | null; connected: boolean; live: boolean; default_caption: string; contact_phone: string; request_note: string } };
+export type Me = { user: { id: string; email: string; name: string | null; role: 'owner' | 'member'; has_password?: boolean }; tenant: { id: string; name: string; status: string; plan: string; valid_till: string | null; post_quota: number; used_this_month: number; page_name: string | null; ig_username: string | null; connected: boolean; live: boolean; default_caption: string; contact_phone: string; request_note: string; features?: Features; flow_ready?: boolean } };
 let ME: Me | null = null;
 export async function getMe(force = false) { if (!ME || force) ME = await api<Me>('me'); return ME; }
 export const resetMe = () => { ME = null; };
 // kept for screens that read the default caption
 export async function getSettings(force = false) { const m = await getMe(force); return { default_caption: m.tenant.default_caption, page_name: m.tenant.page_name ?? '', ig_username: m.tenant.ig_username ?? '', token_saved: m.tenant.connected }; }
 export const resetSettings = resetMe;
+
+/** Which auto-reply options this business may use (set by ShriTech admin). */
+export const ALL_ON: Features = { ig_comment: true, ig_story: true, ig_flow: true, fb_comment: true, fb_story: true, fb_flow: true };
+export const featOf = (m: Me | null): Features => (m?.tenant.features ?? { ig_comment: false, ig_story: false, ig_flow: false, fb_comment: false, fb_story: false, fb_flow: false });
+export const fk = (platform: 'instagram' | 'facebook', kind: 'comment' | 'story' | 'flow') => `${platform === 'facebook' ? 'fb' : 'ig'}_${kind}` as FeatureKey;
+export const anyReplies = (f: Features) => Object.values(f).some(Boolean);

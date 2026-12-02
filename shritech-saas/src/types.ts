@@ -11,3 +11,10 @@ export type Rule = {
 };
 export type LogItem = { id: string; platform: Platform; from_username: string | null; comment_text: string | null; matched: string | null; dm_status: string | null; public_status: string | null; created_at: string };
 export type Settings = { page_name: string; ig_username: string; token_saved: boolean; default_caption: string };
+
+export type FeatureKey = 'ig_comment' | 'ig_story' | 'ig_flow' | 'fb_comment' | 'fb_story' | 'fb_flow';
+export type Features = Record<FeatureKey, boolean>;
+export type FlowBtn = { title: string; type: 'step' | 'url' | 'whatsapp' | 'call'; step?: string; url?: string; phone?: string; wa_text?: string };
+export type FlowStep = { id: string; text: string; media_url?: string | null; buttons: FlowBtn[] };
+export type Flow = { id: string; platform: Platform; name: string; trigger_any: boolean; keywords: string[]; steps: FlowStep[]; active: boolean; created_at?: string; updated_at?: string };
+export type FlowLog = { id: string; flow_id: string | null; flow_name: string | null; username: string | null; event: 'start' | 'tap'; input: string | null; step_id: string | null; status: string | null; created_at: string };

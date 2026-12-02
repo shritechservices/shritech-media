@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Btn, Card, CountUp, Empty, Hero, Logo, PlatformIcons, Press, Rise, Screen, SectionTitle, Skel, T, Thumb, Pill, useStatus, sh, Cols, useWide } from '../ui';
 import { useTheme } from '../theme';
-import { useOverview, getMe, Me } from '../data';
+import { useOverview, getMe, Me, featOf, anyReplies } from '../data';
 import { isDemo } from '../api';
 import { dayKey, DOW, greet, ist, timeStr, dateStr } from '../time';
 import type { Post } from '../types';
@@ -141,7 +141,7 @@ export default function Home({ navigation }: any) {
       </ScrollView>
 
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        {[{ l: 'New post', i: 'add-circle' as const, go: 'New', c: t.green }, { l: 'Upload', i: 'cloud-upload' as const, go: 'Library', c: t.gold }, { l: 'Auto replies', i: 'chatbubbles' as const, go: 'Replies', c: t.pink }].map((a, i) => (
+        {[{ l: 'New post', i: 'add-circle' as const, go: 'New', c: t.green }, { l: 'Upload', i: 'cloud-upload' as const, go: 'Library', c: t.gold }, ...(me && !anyReplies(featOf(me)) ? [] : [{ l: 'Auto replies', i: 'chatbubbles' as const, go: 'Replies', c: t.pink }])].map((a, i) => (
           <Rise key={a.l} i={i + 2} style={{ flex: 1 }}>
             <Press onPress={() => navigation.navigate(a.go)}>
               <Card pad={14} style={{ alignItems: 'center', gap: 8 }}>

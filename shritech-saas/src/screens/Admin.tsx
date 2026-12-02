@@ -129,11 +129,19 @@ export function AdminTenant({ navigation, route }: any) {
   const ghClear = async () => { if (!id) return; setBusy('ghc'); try { const r = await api<any>('admin_tenant_github_clear', { id }); setGhs(r); setGhRepo(''); setGhBranch(''); toast('Now using ShriTech storage'); } catch (e: any) { toast(e.message, false); } finally { setBusy(''); } };
   const ghShare = async () => { try { const how = await copyOrShare(CLIENT_GH_STEPS(f.name)); if (how === 'copied') toast('Steps copied — paste them in WhatsApp'); } catch { } };
   const set = (k: string) => (v: string) => setF((o: any) => ({ ...o, [k]: v }));
+  const [feats, setFeats] = useState<Record<string, boolean>>({ ig_comment: false, ig_story: false, ig_flow: false, fb_comment: false, fb_story: false, fb_flow: false, ...(x?.features ?? {}) });
+  const [pageNote, setPageNote] = useState<{ ok: boolean; note: string } | null>(null);
+  const toggleFeat = async (k: string, v: boolean) => {
+    const next = { ...feats, [k]: v }; setFeats(next);
+    if (!id) return;
+    try { await api('admin_tenant_save', { id, features: next }); toast(v ? 'Turned on ✅' : 'Turned off'); } catch (e: any) { setFeats(feats); toast(e.message, false); }
+  };
+  const connectPage = async () => { if (!id) return; setBusy('page'); setPageNote(null); try { const r = await api<any>('admin_flow_page', { id }); setPageNote({ ok: r.ok, note: r.ok ? 'This Page is connected for chat flow ✅' : r.note }); } catch (e: any) { toast(e.message, false); } finally { setBusy(''); } };
   useEffect(() => { if (id) api<any[]>('admin_tenant_posts', { id }).then(setPosts).catch(() => {}); }, [id]);
   const save = async (extra: any = {}) => {
     setBusy('save');
     try {
-      const r = await api<any>('admin_tenant_save', { id, ...f, ...extra, owner_email: isNew ? f.owner_email : undefined });
+      const r = await api<any>('admin_tenant_save', { id, ...f, ...extra, features: feats, owner_email: isNew ? f.owner_email : undefined });
       setId(r.id); setHint(r.token_hint); setF((o: any) => ({ ...o, page_token: '', status: r.status }));
       if (isNew && f.owner_email) setUsers([{ email: f.owner_email.trim().toLowerCase(), role: 'owner', active: true }]);
       toast('Saved ✅');
@@ -171,6 +179,36 @@ export function AdminTenant({ navigation, route }: any) {
           <Field label="Valid till (YYYY-MM-DD, empty = no end)" value={f.valid_till} onChange={set('valid_till')} placeholder="2027-12-31" />
           <Field label="Contact phone" value={f.contact_phone} onChange={set('contact_phone')} keyboard="phone-pad" />
           <Field label="Private note (only admin sees)" value={f.admin_note} onChange={set('admin_note')} multiline />
+        </Card>
+      </Rise>
+      <Rise i={1}>
+        <Card style={{ gap: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Ionicons name="options-outline" size={20} color={t.green} /><T w="b" size={16}>What this business can use</T></View>
+          <T s="mut" size={12}>Only the options turned on here are shown to this business in the app and on the website.</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.chip, borderRadius: 12, padding: 10 }}>
+            <Ionicons name="calendar" size={18} color={t.green} /><T w="s" size={13} style={{ flex: 1 }}>Auto posting (Facebook + Instagram)</T><Pill label="ALWAYS ON" color={t.green} bg={t.card} size={10} />
+          </View>
+          {([['instagram', 'Instagram', 'logo-instagram', '#E1306C'], ['facebook', 'Facebook', 'logo-facebook', '#1877F2']] as const).map(([p, label, icon, col]) => (
+            <View key={p} style={{ borderWidth: 1, borderColor: t.line, borderRadius: 14, padding: 12, gap: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}><Ionicons name={icon} size={18} color={col} /><T w="b" size={14}>{label}</T></View>
+              {([['comment', 'Comment reply', 'chatbubble-ellipses-outline'], ['story', p === 'facebook' ? 'Message / story reply' : 'Story reply', 'albums-outline'], ['flow', 'Chat flow (chatbot)', 'git-network-outline']] as const).map(([kind, l, ic]) => {
+                const k = `${p === 'facebook' ? 'fb' : 'ig'}_${kind}`;
+                return (
+                  <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+                    <Ionicons name={ic} size={17} color={feats[k] ? t.green : t.mut} /><T size={13} style={{ flex: 1 }}>{l}</T>
+                    <Switch value={!!feats[k]} onValueChange={(v) => toggleFeat(k, v)} trackColor={{ true: t.green, false: t.line }} thumbColor="#fff" />
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+          {id && (feats.ig_flow || feats.fb_flow) ? (
+            <>
+              <Btn small kind="outline" icon="git-network-outline" title="Connect this Page for chat flow" onPress={connectPage} loading={busy === 'page'} disabled={!f.page_id} />
+              {pageNote ? <View style={{ backgroundColor: pageNote.ok ? t.chip : t.goldSoft, borderRadius: 12, padding: 10 }}><T size={12}>{pageNote.note}</T></View> : null}
+              <T s="mut" size={11}>Do this once per business, after the Page token is saved and Meta is connected in Admin settings → Chat flow.</T>
+            </>
+          ) : null}
         </Card>
       </Rise>
       <Rise i={1}>
@@ -277,6 +315,10 @@ export function AdminSettings({ navigation, onLogout }: any) {
   const [old, setOld] = useState(''); const [nw, setNw] = useState(''); const [busy, setBusy] = useState('');
   const [gh, setGh] = useState<any>(null); const [ghTok, setGhTok] = useState('');
   useEffect(() => { api<any>('admin_github_get').then(setGh).catch(() => {}); }, []);
+  const [fl, setFl] = useState<any>(null); const [appId, setAppId] = useState(''); const [appSecret, setAppSecret] = useState(''); const [flRes, setFlRes] = useState<any>(null); const [showManual, setShowManual] = useState(false);
+  useEffect(() => { api<any>('admin_flow_get').then((r) => { setFl(r); setAppId(r.app_id || ''); }).catch(() => {}); }, []);
+  const saveFlow = async () => { setBusy('flow'); setFlRes(null); try { const r = await api<any>('admin_flow_save', { app_id: appId, app_secret: appSecret }); setFlRes(r); setAppSecret(''); setFl(await api<any>('admin_flow_get')); toast(r.ok ? 'Chat flow connected to Meta ✅' : 'Saved — see the note', r.ok); } catch (e: any) { toast(e.message, false); } finally { setBusy(''); } };
+  const copy = async (txt: string) => { try { const how = await copyOrShare(txt); if (how === 'copied') toast('Copied'); } catch { } };
   const [defRepo, setDefRepo] = useState(''); const [defNote, setDefNote] = useState<string | null>(null);
   const saveDef = async () => { setBusy('def'); setDefNote(null); try { const r = await api<any>('admin_github_default', { repo: defRepo }); if (r.ok) { setDefRepo(''); setGh(await api<any>('admin_github_get')); toast('Default storage updated ✅'); } else { setDefNote(r.note); toast('Not changed — see the note', false); } } catch (e: any) { toast(e.message, false); } finally { setBusy(''); } };
   const resetDef = async () => { if (!(await confirm({ title: 'Use the built-in storage?', msg: 'New files of businesses without their own GitHub will go to shritechservices/shritech-media again.', ok: 'Yes, reset' }))) return; setBusy('defr'); try { await api('admin_github_default_clear'); setGh(await api<any>('admin_github_get')); toast('Back to built-in storage'); } catch (e: any) { toast(e.message, false); } finally { setBusy(''); } };
@@ -305,6 +347,44 @@ export function AdminSettings({ navigation, onLogout }: any) {
               <T size={13} style={{ flex: 1 }} lines={1}>{c.email}</T><T w="b" size={20} c={t.green} style={{ letterSpacing: 3 }}>{c.code_plain}</T>
             </View>
           ))}
+        </Card>
+      </Rise>
+      <Rise i={2}>
+        <Card style={{ gap: 12 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Ionicons name="git-network-outline" size={20} color={t.text} /><T w="b" size={16}>Chat flow · Meta connection</T></View>
+            {fl ? <Pill label={fl.connected_at && fl.secret_saved ? 'CONNECTED' : 'NOT SET'} color={fl.connected_at && fl.secret_saved ? t.green : t.gold} bg={fl.connected_at && fl.secret_saved ? t.chip : t.goldSoft} /> : null}
+          </View>
+          <T s="mut" size={12}>One-time step so Instagram & Facebook send new DMs and button taps to ShriTech instantly. The App secret is saved only on the server.</T>
+          {fl?.last_event ? <T size={12}>Last message received: {dateStr(fl.last_event, true)} · {timeStr(fl.last_event)}</T> : null}
+          {fl?.connect_note ? <View style={{ backgroundColor: t.goldSoft, borderRadius: 12, padding: 10 }}><T size={12}>{fl.connect_note}</T></View> : null}
+          <Field label="Meta App ID" value={appId} onChange={setAppId} keyboard="number-pad" placeholder="e.g. 1234567890123456" />
+          <Field label={fl?.secret_saved ? `App secret (saved ${fl.secret_hint}) — leave empty to keep` : 'App secret'} value={appSecret} onChange={setAppSecret} secure placeholder="32 letters / numbers" />
+          <Btn title={fl?.connected_at ? 'Save & reconnect' : 'Save & connect'} icon="flash-outline" onPress={saveFlow} loading={busy === 'flow'} disabled={!appId.trim() || (!appSecret.trim() && !fl?.secret_saved)} />
+          {flRes ? (
+            <View style={{ gap: 6, backgroundColor: t.card2, borderRadius: 14, padding: 12 }}>
+              {[['Facebook DMs', flRes.facebook], ['Instagram DMs', flRes.instagram], ...Object.entries(flRes.pages ?? {}).map(([n, v]) => [`Page: ${n}`, v])].map(([l, v]: any) => (
+                <View key={l} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}><Ionicons name={v === 'ok' ? 'checkmark-circle' : 'alert-circle'} size={18} color={v === 'ok' ? t.green : t.gold} /><T size={12} style={{ flex: 1 }}>{l}{v === 'ok' ? '' : ' — ' + v}</T></View>
+              ))}
+            </View>
+          ) : null}
+          <Steps title="Where to find App ID & App secret" steps={[
+            'Open developers.facebook.com/apps on a laptop and open your ShriTech app (the one used for the Page token).',
+            'Left menu: App settings → Basic.',
+            'Copy “App ID”. Click “Show” next to “App secret”, enter your Facebook password, copy it.',
+            'Paste both here and tap “Save & connect”. Then open each business → “Connect this Page for chat flow”.',
+          ]} />
+          <Press onPress={() => setShowManual(!showManual)} haptic={false}><T w="s" size={12} c={t.green}>{showManual ? '▾' : '▸'} If “connect” shows a problem: manual webhook details</T></Press>
+          {showManual && fl ? (
+            <View style={{ gap: 8 }}>
+              <T s="mut" size={12}>developers.facebook.com → your app → Webhooks (or Messenger / Instagram settings) → Callback URL + Verify token → tick “messages” and “messaging_postbacks” for Page and Instagram.</T>
+              {[['Callback URL', fl.webhook_url], ['Verify token', fl.verify_token]].map(([l, v]) => (
+                <Press key={l} onPress={() => copy(v)} haptic={false} style={{ backgroundColor: t.card2, borderRadius: 12, padding: 10, gap: 2 }}>
+                  <T s="mut" size={11}>{l} · tap to copy</T><T size={12} w="s">{v}</T>
+                </Press>
+              ))}
+            </View>
+          ) : null}
         </Card>
       </Rise>
       <Rise i={2}>

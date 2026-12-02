@@ -12,7 +12,7 @@ import { ThemeProvider, useTheme, F } from './src/theme';
 import { ConfirmProvider, Logo, ToastProvider, tap, sh, useWide } from './src/ui';
 import { DesktopShell, activeRoute } from './src/Desktop';
 import { clearSession, restoreSession, setLogoutHandler } from './src/api';
-import { resetMe, getMe } from './src/data';
+import { resetMe, getMe, featOf, anyReplies } from './src/data';
 import Login from './src/screens/Login';
 import Landing from './src/screens/Landing';
 import Home from './src/screens/Home';
@@ -22,6 +22,7 @@ import Library from './src/screens/Library';
 import Replies from './src/screens/Replies';
 import PostScreen from './src/screens/Post';
 import RuleScreen from './src/screens/Rule';
+import FlowScreen from './src/screens/Flow';
 import Preview from './src/screens/Preview';
 import Account from './src/screens/Account';
 import { AdminHome, AdminTenant, AdminSettings } from './src/screens/Admin';
@@ -36,6 +37,8 @@ function TabIcon({ name, focused, color }: { name: any; focused: boolean; color:
 
 function Tabs() {
   const { t } = useTheme(); const ins = useSafeAreaInsets(); const wide = useWide();
+  const [replies, setReplies] = useState(true);
+  useEffect(() => { getMe().then((m) => setReplies(anyReplies(featOf(m)))).catch(() => {}); }, []);
   return (
     <Tab.Navigator tabBar={wide ? () => null : undefined} screenOptions={{
       headerShown: false, tabBarActiveTintColor: t.green, tabBarInactiveTintColor: t.mut,
@@ -53,7 +56,7 @@ function Tabs() {
         ),
       }} />
       <Tab.Screen name="Library" component={Library} options={{ title: 'Media', tabBarIcon: (p) => <TabIcon name="images" {...p} /> }} />
-      <Tab.Screen name="Replies" component={Replies} options={{ title: 'Replies', tabBarIcon: (p) => <TabIcon name="chatbubbles" {...p} /> }} />
+      {replies ? <Tab.Screen name="Replies" component={Replies} options={{ title: 'Replies', tabBarIcon: (p) => <TabIcon name="chatbubbles" {...p} /> }} /> : null}
     </Tab.Navigator>
   );
 }
@@ -94,7 +97,7 @@ function UserFrame({ children, route, onLogout }: { children: React.ReactNode; r
         { key: 'Home', label: 'Dashboard', icon: 'grid' },
         { key: 'Calendar', label: 'Calendar', icon: 'calendar', match: ['Post'] },
         { key: 'Library', label: 'Media library', icon: 'images' },
-        { key: 'Replies', label: 'Auto replies', icon: 'chatbubbles', match: ['Rule'] },
+        ...(me && !anyReplies(featOf(me)) ? [] : [{ key: 'Replies', label: 'Auto replies', icon: 'chatbubbles' as const, match: ['Rule', 'Flow'] }]),
         { key: 'Account', label: 'Account & team', icon: 'person-circle' },
       ]}>{children}</DesktopShell>
   );
@@ -140,6 +143,7 @@ function Root() {
             <Stack.Screen name="Tabs" component={Tabs} />
             <Stack.Screen name="Post" component={PostScreen} options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="Rule" component={RuleScreen} />
+            <Stack.Screen name="Flow" component={FlowScreen} />
             <Stack.Screen name="Account">{(p) => <Account {...p} onLogout={logout} />}</Stack.Screen>
             <Stack.Screen name="New" component={Compose} />
             <Stack.Screen name="Preview" component={Preview} options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
