@@ -102,6 +102,7 @@ export default function Replies({ navigation }: any) {
                         <Switch value={f.active} onValueChange={(v) => toggleFlow(f, v)} trackColor={{ true: t.green, false: t.line }} thumbColor="#fff" />
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        {f.followers_only ? <Pill label="🔒 Followers only" color={t.gold} bg={t.goldSoft} size={12} /> : null}
                         <T s="mut" size={12}>Starts on:</T>
                         {(f.trigger_any ? ['Any message'] : f.keywords).map((k) => <Pill key={k} label={k} color={f.trigger_any ? t.gold : t.green} bg={f.trigger_any ? t.goldSoft : t.chip} size={12} />)}
                       </View>
@@ -117,7 +118,7 @@ export default function Replies({ navigation }: any) {
                     <View key={l.id} style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 10, borderBottomWidth: i < Math.min(flog.length, 20) - 1 ? 1 : 0, borderColor: t.line }}>
                       <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: l.event === 'tap' ? t.goldSoft : t.chip, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={l.event === 'tap' ? 'hand-left-outline' : 'chatbubble-outline'} size={17} color={l.event === 'tap' ? t.gold : t.green} /></View>
                       <View style={{ flex: 1 }}>
-                        <T w="s" size={13} lines={1}>{l.username ? (plat === 'instagram' ? '@' : '') + l.username : 'Someone'} <T s="mut" size={12}>{l.event === 'tap' ? 'tapped' : 'started'}</T></T>
+                        <T w="s" size={13} lines={1}>{l.username ? (plat === 'instagram' ? '@' : '') + l.username : 'Someone'} <T s="mut" size={12}>{l.event === 'tap' ? 'tapped' : l.event === 'gate' ? 'was asked to follow' : l.event === 'unlock' ? 'followed & unlocked 🎉' : 'started'}</T></T>
                         <T s="mut" size={12} lines={1}>“{l.input}” · {l.flow_name ?? 'flow'} · {ago(l.created_at)}</T>
                       </View>
                       <Ionicons name={l.status === 'sent' ? 'checkmark-done-circle' : l.status === 'failed' ? 'alert-circle' : 'time-outline'} size={22} color={l.status === 'sent' ? t.green : l.status === 'failed' ? t.red : t.gold} />

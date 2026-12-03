@@ -5,7 +5,7 @@ import { Btn, Card, Cols, Field, Hero, Pill, Press, Rise, Screen, T, useConfirm,
 import { useTheme } from '../theme';
 import { api } from '../api';
 import { getMe } from '../data';
-import type { Flow, FlowBtn, FlowStep } from '../types';
+import type { Flow, FlowBtn, FlowGate, FlowStep } from '../types';
 
 const newId = () => 's' + Math.random().toString(36).slice(2, 8);
 const BTN_TYPES: { v: FlowBtn['type']; label: string; icon: any }[] = [
@@ -14,6 +14,16 @@ const BTN_TYPES: { v: FlowBtn['type']; label: string; icon: any }[] = [
   { v: 'whatsapp', label: 'WhatsApp', icon: 'logo-whatsapp' },
   { v: 'call', label: 'Call', icon: 'call-outline' },
 ];
+const GATE_TYPES: { v: FlowBtn['type']; label: string; icon: any }[] = [
+  { v: 'recheck', label: "I've followed ✅", icon: 'checkmark-circle-outline' },
+  { v: 'url', label: 'Link / profile', icon: 'link-outline' },
+  { v: 'whatsapp', label: 'WhatsApp', icon: 'logo-whatsapp' },
+  { v: 'call', label: 'Call', icon: 'call-outline' },
+];
+const defaultGate = (ig: string): FlowGate => ({
+  text: `🙏 Please follow ${ig ? '@' + ig : 'us'} to unlock our offers!\n\nAfter following, tap “I've followed” below 👇`,
+  buttons: [{ title: "✅ I've followed", type: 'recheck' }, { title: '👤 Open profile', type: 'url', url: ig ? `https://instagram.com/${ig}` : '' }],
+});
 const MAX_BTN = 20;
 const len = (s: string) => [...s].length;
 
@@ -43,7 +53,7 @@ function Chip({ on, label, icon, onPress, color }: { on: boolean; label: string;
   );
 }
 
-function ButtonEditor({ b, i, steps, selfIndex, onChange, onRemove, onNewStep }: { b: FlowBtn; i: number; steps: FlowStep[]; selfIndex: number; onChange: (b: FlowBtn) => void; onRemove: () => void; onNewStep: () => void }) {
+function ButtonEditor({ b, i, steps, selfIndex, onChange, onRemove, onNewStep, types = BTN_TYPES }: { b: FlowBtn; i: number; steps: FlowStep[]; selfIndex: number; onChange: (b: FlowBtn) => void; onRemove: () => void; onNewStep: () => void; types?: typeof BTN_TYPES }) {
   const { t } = useTheme(); const over = len(b.title) > MAX_BTN;
   return (
     <View style={{ backgroundColor: t.card2, borderRadius: 16, padding: 12, gap: 10, borderWidth: 1, borderColor: t.line }}>
@@ -56,9 +66,11 @@ function ButtonEditor({ b, i, steps, selfIndex, onChange, onRemove, onNewStep }:
       <T size={11} c={over ? t.red : t.mut} style={{ marginTop: -6, textAlign: 'right' }}>{len(b.title)}/{MAX_BTN}{over ? ' · too long' : ''}</T>
       <T s="mut" size={12}>When tapped</T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {BTN_TYPES.map((x) => <Chip key={x.v} on={b.type === x.v} label={x.label} icon={x.icon} onPress={() => onChange({ title: b.title, type: x.v, phone: b.phone, url: b.url, step: b.step, wa_text: b.wa_text })} />)}
+        {types.map((x) => <Chip key={x.v} on={b.type === x.v} label={x.label} icon={x.icon} onPress={() => onChange({ title: b.title, type: x.v, phone: b.phone, url: b.url, step: b.step, wa_text: b.wa_text })} />)}
       </View>
-      {b.type === 'step' ? (
+      {b.type === 'recheck' ? (
+        <T s="mut" size={12}>Checks again — if they now follow you, the flow starts. If not, this message is sent again.</T>
+      ) : b.type === 'step' ? (
         <View style={{ gap: 6 }}>
           <T s="mut" size={12}>Send this message next</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -80,12 +92,16 @@ function ButtonEditor({ b, i, steps, selfIndex, onChange, onRemove, onNewStep }:
 }
 
 /** Phone-style preview — tap the buttons to walk through the flow. */
-function ChatPreview({ steps, trigger, platform }: { steps: FlowStep[]; trigger: string; platform: string }) {
+function ChatPreview({ steps, trigger, platform, gate }: { steps: FlowStep[]; trigger: string; platform: string; gate?: FlowGate | null }) {
   const { t } = useTheme(); const toast = useToast();
   const [hist, setHist] = useState<{ me?: string; step?: string }[]>([]);
+  const [asFollower, setAsFollower] = useState(false);
   const first = steps[0]?.id;
-  useEffect(() => { setHist(first ? [{ me: trigger }, { step: first }] : []); }, [first, trigger]);
+  const begin = () => (first ? [{ me: trigger }, { step: gate && !asFollower ? '__gate' : first }] : []);
+  useEffect(() => { setHist(begin()); }, [first, trigger, !!gate, asFollower]);
+  const all: FlowStep[] = gate ? [...steps, { id: '__gate', text: gate.text, buttons: gate.buttons }] : steps;
   const tapBtn = (b: FlowBtn) => {
+    if (b.type === 'recheck') { if (first) setHist((h) => [...h, { me: b.title }, { step: first }]); return; }
     if (b.type === 'step') { if (steps.some((s) => s.id === b.step)) setHist((h) => [...h, { me: b.title }, { step: b.step }]); else toast('Choose which message this button sends', false); return; }
     const link = b.type === 'url' ? b.url : b.type === 'whatsapp' ? `https://wa.me/91${(b.phone ?? '').replace(/\D/g, '').slice(-10)}` : `tel:+91${(b.phone ?? '').replace(/\D/g, '').slice(-10)}`;
     toast(b.type === 'call' ? `Opens the phone dialer: ${b.phone}` : `Opens: ${link}`);
@@ -95,12 +111,19 @@ function ChatPreview({ steps, trigger, platform }: { steps: FlowStep[]; trigger:
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderBottomWidth: 1, borderColor: t.line }}>
         <Ionicons name={platform === 'facebook' ? 'logo-facebook' : 'logo-instagram'} size={20} color={platform === 'facebook' ? '#1877F2' : '#E1306C'} />
         <T w="b" size={14} style={{ flex: 1 }}>Try your flow</T>
-        <Press onPress={() => setHist(first ? [{ me: trigger }, { step: first }] : [])} haptic={false} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ionicons name="refresh" size={16} color={t.green} /><T w="s" size={12} c={t.green}>Restart</T></Press>
+        <Press onPress={() => setHist(begin())} haptic={false} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Ionicons name="refresh" size={16} color={t.green} /><T w="s" size={12} c={t.green}>Restart</T></Press>
       </View>
+      {gate ? (
+        <View style={{ flexDirection: 'row', gap: 6, padding: 10, paddingBottom: 0, flexWrap: 'wrap', alignItems: 'center' }}>
+          <T s="mut" size={12}>Preview as:</T>
+          <Chip on={!asFollower} label="Not following" icon="person-add-outline" onPress={() => setAsFollower(false)} />
+          <Chip on={asFollower} label="Follower" icon="people-outline" onPress={() => setAsFollower(true)} />
+        </View>
+      ) : null}
       <View style={{ padding: 12, gap: 8, backgroundColor: t.bg, minHeight: 240 }}>
         {hist.map((h, i) => {
           if (h.me !== undefined) return <View key={i} style={{ alignSelf: 'flex-end', maxWidth: '80%', backgroundColor: platform === 'facebook' ? '#0084FF' : '#7C3AED', borderRadius: 18, borderBottomRightRadius: 4, paddingHorizontal: 12, paddingVertical: 8 }}><T size={13} c="#fff">{h.me}</T></View>;
-          const s = steps.find((x) => x.id === h.step); if (!s) return null;
+          const s = all.find((x) => x.id === h.step); if (!s) return null;
           const last = i === hist.length - 1;
           return (
             <View key={i} style={{ alignSelf: 'flex-start', maxWidth: '86%', gap: 6 }}>
@@ -109,7 +132,7 @@ function ChatPreview({ steps, trigger, platform }: { steps: FlowStep[]; trigger:
                 <T size={13} style={{ paddingHorizontal: 12, paddingVertical: 9 }}>{s.text || '…'}</T>
                 {s.buttons.map((b, k) => (
                   <Press key={k} onPress={() => last && tapBtn(b)} haptic={false} style={{ borderTopWidth: 1, borderColor: t.line, paddingVertical: 9, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6, opacity: last ? 1 : 0.55 }}>
-                    {b.type !== 'step' ? <Ionicons name={b.type === 'call' ? 'call-outline' : b.type === 'whatsapp' ? 'logo-whatsapp' : 'open-outline'} size={14} color={t.blue} /> : null}
+                    {b.type !== 'step' && b.type !== 'recheck' ? <Ionicons name={b.type === 'call' ? 'call-outline' : b.type === 'whatsapp' ? 'logo-whatsapp' : 'open-outline'} size={14} color={t.blue} /> : null}
                     <T w="s" size={13} c={t.blue}>{b.title || `Button ${k + 1}`}</T>
                   </Press>
                 ))}
@@ -130,8 +153,12 @@ export default function FlowScreen({ route, navigation }: any) {
   const [steps, setSteps] = useState<FlowStep[]>(f0?.steps?.length ? f0.steps : [{ id: newId(), text: '', buttons: [] }]);
   const [active, setActive] = useState(f0?.active ?? true); const [busy, setBusy] = useState(false); const [phone, setPhone] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [fo, setFo] = useState<boolean>(!!f0?.followers_only); const [ig, setIg] = useState('');
+  const [gate, setGate] = useState<FlowGate | null>(f0?.gate ?? null);
+  const toggleFo = (v: boolean) => { setFo(v); if (v && !gate) setGate(defaultGate(ig)); };
+  const setGateBtn = (j: number, nb: FlowBtn) => setGate((g) => (g ? { ...g, buttons: g.buttons.map((x, k) => (k === j ? nb : x)) } : g));
   const stepRefs = useRef<Record<string, any>>({});
-  useEffect(() => { getMe().then((m) => setPhone(m.tenant.contact_phone || '')).catch(() => {}); }, []);
+  useEffect(() => { getMe().then((m) => { setPhone(m.tenant.contact_phone || ''); setIg((m.tenant as any).ig_username || ''); }).catch(() => {}); }, []);
 
   const addKw = () => { const k = kw.trim(); if (k && !kws.includes(k) && kws.length < 10) setKws([...kws, k]); setKw(''); };
   const setStep = (i: number, s: FlowStep) => setSteps((a) => a.map((x, k) => (k === i ? s : x)));
@@ -150,7 +177,7 @@ export default function FlowScreen({ route, navigation }: any) {
   const save = async () => {
     setBusy(true);
     try {
-      await api('save_flow', { id: f0?.id, platform, name, trigger_any: any, keywords: kw.trim() ? [...kws, kw.trim()] : kws, steps, active });
+      await api('save_flow', { id: f0?.id, platform, name, trigger_any: any, keywords: kw.trim() ? [...kws, kw.trim()] : kws, steps, active, followers_only: platform === 'instagram' && fo, gate });
       toast('Chat flow saved ✅'); navigation.goBack();
     } catch (e: any) { toast(e.message, false); } finally { setBusy(false); }
   };
@@ -178,6 +205,16 @@ export default function FlowScreen({ route, navigation }: any) {
             <T s="mut" size={12}>Matches whole words in any case: “Offer?” ✅ · “offers” ❌. Add each form you need.</T>
           </>
         )}
+        {platform === 'instagram' ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: fo ? t.goldSoft : t.card2, borderRadius: 14, padding: 12 }}>
+            <Ionicons name="lock-closed" size={18} color={fo ? t.gold : t.mut} />
+            <View style={{ flex: 1 }}>
+              <T w="s" size={14}>Only for followers</T>
+              <T s="mut" size={12}>{fo ? 'People who don’t follow you get your follow message first.' : 'Off: the flow works for everyone.'}</T>
+            </View>
+            <Switch value={fo} onValueChange={toggleFo} trackColor={{ true: t.gold, false: t.line }} thumbColor="#fff" />
+          </View>
+        ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T w="m" size={14}>Flow is ON</T>
           <Switch value={active} onValueChange={setActive} trackColor={{ true: t.green, false: t.line }} thumbColor="#fff" />
@@ -186,8 +223,28 @@ export default function FlowScreen({ route, navigation }: any) {
     </Rise>
   );
 
+  const gateCard = platform === 'instagram' && fo && gate ? (
+    <Rise>
+      <Card style={{ gap: 12, borderColor: t.gold, borderWidth: 1.5 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: t.gold, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="lock-closed" size={16} color="#fff" /></View>
+          <View style={{ flex: 1 }}><T w="b" size={15}>Follow message</T><T s="mut" size={12}>Sent to people who don’t follow you yet</T></View>
+        </View>
+        <Field value={gate.text} onChange={(v) => setGate({ ...gate, text: v })} multiline placeholder="🙏 Please follow us to unlock our offers!" />
+        <T size={11} c={gate.text.length > 640 ? t.red : t.mut} style={{ marginTop: -6, textAlign: 'right' }}>{gate.text.length}/640</T>
+        {gate.buttons.map((b, j) => (
+          <ButtonEditor key={j} b={b} i={j} steps={steps} selfIndex={-1} types={GATE_TYPES}
+            onChange={(nb) => setGateBtn(j, nb)} onRemove={() => setGate({ ...gate, buttons: gate.buttons.filter((_, k) => k !== j) })} onNewStep={() => {}} />
+        ))}
+        {gate.buttons.length < 3 ? <Btn small kind="outline" icon="add" title={`Add button (${gate.buttons.length}/3)`} onPress={() => setGate({ ...gate, buttons: [...gate.buttons, { title: '', type: 'url', url: '' }] })} /> : null}
+        <T s="mut" size={12}>Keep one “I've followed ✅” button: when tapped, we check again and start your flow if they now follow you.</T>
+      </Card>
+    </Rise>
+  ) : null;
+
   const editor = (
     <>
+      {gateCard}
       {steps.map((s, i) => {
         const shut = open[s.id] === false;
         return (
@@ -232,7 +289,7 @@ export default function FlowScreen({ route, navigation }: any) {
       {f0 ? <Btn title="Delete chat flow" icon="trash-outline" kind="red" onPress={del} /> : null}
     </View>
   );
-  const preview = <ChatPreview steps={steps} trigger={any ? 'Hi' : (kws[0] ?? 'offer')} platform={platform} />;
+  const preview = <ChatPreview steps={steps} trigger={any ? 'Hi' : (kws[0] ?? 'offer')} platform={platform} gate={platform === 'instagram' && fo ? gate : null} />;
   const tips = (
     <Card style={{ gap: 6 }}>
       <T w="b" size={13}>Good to know</T>

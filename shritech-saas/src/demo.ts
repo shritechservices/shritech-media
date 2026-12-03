@@ -38,7 +38,7 @@ const names = ['rahul.sweets', 'priya_boutique', 'fitzone.indore', 'gupta_store'
 const log: LogItem[] = names.map((n, i) => ({ id: 'l' + i, platform: i % 3 === 2 ? 'facebook' : 'instagram', from_username: n, comment_text: ['Price?', 'details please', 'info', 'offer?', 'Price kya hai', 'details'][i], matched: ['price', 'details', 'info', 'offer', 'price', 'details'][i], dm_status: 'sent', public_status: i === 3 ? 'off' : 'sent', created_at: new Date(Date.now() - (i + 1) * 5400000).toISOString() }));
 let fid = 0;
 let flows: Flow[] = [
-  { id: 'f' + ++fid, platform: 'instagram', name: 'Plans & offers', trigger_any: false, keywords: ['offer', 'price', 'plan'], active: true, steps: [
+  { id: 'f' + ++fid, platform: 'instagram', name: 'Plans & offers', trigger_any: false, keywords: ['offer', 'price', 'plan'], active: true, followers_only: true, gate: { text: '🙏 Please follow @rahul.sweets to unlock our offers!\n\nAfter following, tap “I\'ve followed” below 👇', buttons: [{ title: "✅ I've followed", type: 'recheck' }, { title: '👤 Open profile', type: 'url', url: 'https://instagram.com/rahul.sweets' }] }, steps: [
     { id: 's1', text: 'Hello 👋 Thanks for your message!\nWhich plan would you like to see?', buttons: [{ title: 'Monthly', type: 'step', step: 's2' }, { title: 'Yearly', type: 'step', step: 's3' }, { title: 'Subscription', type: 'step', step: 's4' }] },
     { id: 's2', text: '📅 Monthly plan\n• Posts on Facebook & Instagram\n• Reels + images', buttons: [{ title: '📞 Call us', type: 'call', phone: '919993615146' }, { title: '💬 WhatsApp us', type: 'whatsapp', phone: '919993615146' }] },
     { id: 's3', text: '🗓️ Yearly plan\n• 12 months of posting\n• Best value', buttons: [{ title: '💬 WhatsApp us', type: 'whatsapp', phone: '919993615146' }] },
