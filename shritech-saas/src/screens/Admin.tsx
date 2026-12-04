@@ -28,6 +28,63 @@ To store your reels & images safely in your own free GitHub space, please do thi
 That's all — ShriTech will do the rest. 📞 99936 15146`;
 const GH_STATUS: Record<string, { l: string; i: any }> = { ok: { l: 'CONNECTED', i: 'checkmark-circle' }, waiting: { l: 'WAITING FOR INVITE', i: 'time' }, error: { l: 'PROBLEM', i: 'alert-circle' } };
 
+// ================= Health check =================
+/** ok: true = working (green), false = problem (red), null = check it (gold). `go` = where to fix it. */
+type HRow = { ok: boolean | null; label: string; note: string; go?: { screen: 'settings' | 'tenant'; tenant?: any; field?: string } };
+
+/** Runs every connection check using the existing admin endpoints. Read-only except that it re-checks Instagram IDs, like the Check button. */
+async function runHealth(): Promise<HRow[]> {
+  const rows: HRow[] = [];
+  const add = (ok: boolean | null, label: string, note: string, go?: HRow['go']) => rows.push({ ok, label, note, go });
+  try {
+    const s = await api<any>('admin_settings_get');
+    add(true, 'Server & database', 'Reachable');
+    add(s.email_ready ? true : null, 'Login code emails', s.email_ready ? 'Working' : 'Not confirmed yet — tap “Send me a test code”', { screen: 'settings' });
+  } catch (e: any) { add(false, 'Server & database', e.message); }
+  try {
+    const gh = await api<any>('admin_github_get');
+    add(!!gh.saved, 'GitHub key (client storage)', gh.saved ? `${gh.login} · key …${gh.hint}` : 'Not saved yet', { screen: 'settings', field: 'gh_token' });
+  } catch (e: any) { add(false, 'GitHub key', e.message, { screen: 'settings', field: 'gh_token' }); }
+  try {
+    const fl = await api<any>('admin_flow_get');
+    add(!!fl.app_id, 'Meta App ID', fl.app_id ? '…' + String(fl.app_id).slice(-4) : 'Missing', { screen: 'settings', field: 'meta_app_id' });
+    add(!!fl.secret_saved, 'Meta App secret', fl.secret_saved ? 'Saved ' + fl.secret_hint : 'Missing', { screen: 'settings', field: 'meta_app_secret' });
+    const note: string = fl.connect_note || '';
+    const okApp = !!fl.connected_at && !note;
+    add(okApp, 'Meta connection (App)', okApp ? 'Last connect OK' : note || 'Not connected yet — tap “Save & connect”', { screen: 'settings', field: /secret/i.test(note) ? 'meta_app_secret' : 'meta_app_id' });
+    add(fl.last_event ? true : null, 'Chat-flow messages received', fl.last_event ? 'Last: ' + dateStr(fl.last_event, true) : 'None yet (fine if no DMs have come in)');
+  } catch (e: any) { add(false, 'Meta connection', e.message, { screen: 'settings', field: 'meta_app_id' }); }
+  add(true, 'WhatsApp', 'Not used for automation. Only click-to-chat links, so no WhatsApp ID, phone number ID or credits are needed.');
+  let list: any[] = [];
+  try { list = await api<any[]>('admin_tenants'); } catch (e: any) { add(false, 'Businesses', e.message); }
+  for (const x of list) {
+    const go = (field?: string): HRow['go'] => ({ screen: 'tenant', tenant: x, field });
+    add(x.status === 'active' ? true : null, `${x.name} · status`, x.status === 'active' ? 'Active' : `${x.status} — not posting`, go('status'));
+    if (x.status !== 'active') continue;
+    add(!!x.page_id, `${x.name} · Page ID`, x.page_id ? String(x.page_id) : 'Missing', go('page_id'));
+    add(!!x.token_saved, `${x.name} · Page token`, x.token_saved ? 'Saved …' + (x.token_hint ?? '').slice(-4) : 'Not saved', go('page_token'));
+    if (x.page_id && x.token_saved) {
+      try {
+        const r = await api<any>('admin_tenant_test', { id: x.id });
+        add(!!r.facebook, `${x.name} · Facebook Page`, r.facebook ? `Connected · ${r.page_name ?? ''}` : (r.message ?? 'Not connected'), go('page_token'));
+        add(!!r.instagram, `${x.name} · Instagram`, r.instagram ? `Connected · @${r.ig_username ?? ''}` : (r.message ?? 'Not linked'), go('ig_user_id'));
+      } catch (e: any) { add(false, `${x.name} · Page check`, e.message, go('page_token')); }
+    }
+    if (x.gh_repo) add(x.gh_status === 'ok' ? true : x.gh_status === 'waiting' ? null : false, `${x.name} · GitHub storage`, x.gh_note ?? x.gh_repo, go('gh_repo'));
+  }
+  return rows;
+}
+const rowRank = (r: HRow) => (r.ok === false ? 0 : r.ok === null ? 1 : 2);
+
+/** After opening a screen from a health row: scroll the red field into view (web). */
+function useFocusScroll(focus?: string) {
+  useEffect(() => {
+    if (!focus || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const tm = setTimeout(() => { const el: any = document.getElementById(focus); el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); }, 600);
+    return () => clearTimeout(tm);
+  }, [focus]);
+}
+
 function Steps({ title, steps }: { title: string; steps: string[] }) {
   const { t } = useTheme();
   return (
@@ -49,6 +106,9 @@ export function AdminHome({ navigation }: any) {
   const { t } = useTheme(); const sc = useStatusColors(); const wide = useWide();
   const [ov, setOv] = useState<any>(null); const [list, setList] = useState<any[]>([]); const [loading, setLoading] = useState(true); const [ref, setRef] = useState(false);
   const [filter, setFilter] = useState<'all' | 'pending' | 'active' | 'paused'>('all'); const [q, setQ] = useState('');
+  const [hRows, setHRows] = useState<HRow[] | null>(null); const [hBusy, setHBusy] = useState(false);
+  const doHealth = async () => { setHBusy(true); try { setHRows((await runHealth()).sort((a, b) => rowRank(a) - rowRank(b))); } catch (e: any) { setHRows([{ ok: false, label: 'Health check', note: e.message }]); } finally { setHBusy(false); } };
+  const openFix = (go: NonNullable<HRow['go']>) => go.screen === 'settings' ? navigation.navigate('AdminSettings', { focus: go.field }) : navigation.navigate('AdminTenant', { tenant: go.tenant, focus: go.field });
   const load = useCallback(async (pull = false) => { if (pull) setRef(true); try { const [o, l] = await Promise.all([api('admin_overview'), api<any[]>('admin_tenants')]); setOv(o); setList(l); } catch { } finally { setLoading(false); setRef(false); } }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
   const shown = list.filter((x) => (filter === 'all' || x.status === filter) && (!q || (x.name + ' ' + x.users.map((u: any) => u.email).join(' ') + ' ' + (x.page_name ?? '')).toLowerCase().includes(q.toLowerCase())));
@@ -87,6 +147,32 @@ export function AdminHome({ navigation }: any) {
           </Rise>
         ))}
       </View>
+      <Rise>
+        <Card style={{ gap: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}><Ionicons name="pulse" size={20} color={t.green} /><T w="b" size={16}>Health check</T></View>
+            <Btn small title={hRows ? 'Run again' : 'Run health check'} icon="pulse" onPress={doHealth} loading={hBusy} />
+          </View>
+          {hRows ? (
+            <>
+              <T s="mut" size={12}>{hRows.filter((r) => r.ok === false).length} problem(s) · {hRows.filter((r) => r.ok === true).length} working. Tap a red or gold line to open the exact field.</T>
+              {hRows.map((r, i) => {
+                const c = r.ok === false ? t.red : r.ok === null ? t.gold : t.green;
+                const bg = r.ok === false ? t.redSoft : r.ok === null ? t.goldSoft : t.chip;
+                const ic: any = r.ok === false ? 'close-circle' : r.ok === null ? 'alert-circle' : 'checkmark-circle';
+                const body = (
+                  <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 10, borderRadius: 12, borderWidth: 1.5, borderColor: c, backgroundColor: bg }}>
+                    <Ionicons name={ic} size={20} color={c} />
+                    <View style={{ flex: 1, gap: 2 }}><T w="b" size={13}>{r.label}</T><T size={12}>{r.note}</T></View>
+                    {r.go ? <Ionicons name="chevron-forward" size={18} color={c} /> : null}
+                  </View>
+                );
+                return r.go ? <Press key={i} onPress={() => openFix(r.go!)}>{body}</Press> : <View key={i}>{body}</View>;
+              })}
+            </>
+          ) : <T s="mut" size={12}>Checks the server, GitHub key, Meta app, WhatsApp note, and every active business’s Facebook Page, Instagram and storage.</T>}
+        </Card>
+      </Rise>
       <SectionTitle title="Businesses" action="+ Add business" onAction={() => navigation.navigate('AdminTenant', { tenant: null })} />
       <Field value={q} onChange={setQ} placeholder="Search name, email or page…" right={<Ionicons name="search" size={18} color={t.mut} />} />
       <Seg items={[{ v: 'all', label: 'All' }, { v: 'pending', label: 'Pending' }, { v: 'active', label: 'Active' }, { v: 'paused', label: 'Paused' }]} value={filter} onChange={setFilter} />
@@ -117,7 +203,7 @@ export function AdminHome({ navigation }: any) {
 
 // ================= Business detail / setup =================
 export function AdminTenant({ navigation, route }: any) {
-  const wide = useWide();
+  const wide = useWide(); const focus: string = route.params?.focus ?? ''; useFocusScroll(focus);
   const { t } = useTheme(); const toast = useToast(); const stat = useStatus(); const sc = useStatusColors();
   const x = route.params?.tenant; const isNew = !x;
   const [f, setF] = useState<any>({ name: x?.name ?? '', status: x?.status ?? 'pending', plan: x?.plan ?? 'starter', post_quota: String(x?.post_quota ?? 60), valid_till: x?.valid_till ?? '', page_id: x?.page_id ?? '', ig_user_id: x?.ig_user_id ?? '', page_token: '', graph_version: x?.graph_version ?? 'v25.0', default_caption: x?.default_caption ?? '', admin_note: x?.admin_note ?? '', contact_phone: x?.contact_phone ?? '', owner_email: '' });
@@ -214,9 +300,10 @@ export function AdminTenant({ navigation, route }: any) {
       <Rise i={1}>
         <Card style={{ gap: 12 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><T w="b" size={16}>Facebook + Instagram setup</T><PlatformIcons list={['facebook', 'instagram']} size={20} /></View>
-          <Field label="Facebook Page ID" value={f.page_id} onChange={set('page_id')} keyboard="number-pad" placeholder="e.g. 104229451876137" />
-          <Field label={`Page access token ${hint ? '(saved ' + hint + ')' : ''}`} value={f.page_token} onChange={set('page_token')} secure placeholder={hint ? 'Leave empty to keep the saved token' : 'Paste the Page token'} />
-          <Field label="Instagram Business ID (auto-detected on check)" value={f.ig_user_id} onChange={set('ig_user_id')} keyboard="number-pad" />
+          <Field label="Facebook Page ID" value={f.page_id} onChange={set('page_id')} keyboard="number-pad" placeholder="e.g. 104229451876137" fieldId="page_id" error={focus === 'page_id'} />
+          <Field label={`Page access token ${hint ? '(saved …' + hint.slice(-4) + ')' : ''}`} value={f.page_token} onChange={set('page_token')} secure placeholder={hint ? 'Leave empty to keep the saved token' : 'Paste the Page token'} fieldId="page_token" error={focus === 'page_token'} />
+          <T s="mut" size={12}>Must be a Page access token from the system user (Business settings → System users → Generate token, same app). A personal user token will fail.</T>
+          <Field label="Instagram Business ID (auto-detected on check)" value={f.ig_user_id} onChange={set('ig_user_id')} keyboard="number-pad" fieldId="ig_user_id" error={focus === 'ig_user_id'} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}><Field label="Graph API version" value={f.graph_version} onChange={set('graph_version')} /></View>
           </View>
@@ -243,7 +330,7 @@ export function AdminTenant({ navigation, route }: any) {
               {ghs.gh_status && GH_STATUS[ghs.gh_status] ? <Pill label={GH_STATUS[ghs.gh_status].l} icon={GH_STATUS[ghs.gh_status].i} color={ghs.gh_status === 'ok' ? t.green : ghs.gh_status === 'waiting' ? t.gold : t.red} bg={ghs.gh_status === 'ok' ? t.chip : ghs.gh_status === 'waiting' ? t.goldSoft : t.redSoft} /> : <Pill label="SHRITECH STORAGE" color={t.mut} bg={t.card2} />}
             </View>
             <T s="mut" size={12}>{ghs.gh_status === 'ok' ? 'New reels and images of this business are saved in their own GitHub repository.' : 'Until connected, this business’s files are saved in ShriTech storage. Posting works either way.'}</T>
-            <Field label="Client repository (username/repository-name)" value={ghRepo} onChange={setGhRepo} placeholder="e.g. guptastore/guptastore-media" />
+            <Field label="Client repository (username/repository-name)" value={ghRepo} onChange={setGhRepo} placeholder="e.g. guptastore/guptastore-media" fieldId="gh_repo" error={focus === 'gh_repo'} />
             <Field label="Branch (leave empty for default)" value={ghBranch} onChange={setGhBranch} placeholder="main" />
             {ghs.gh_note ? (
               <View style={{ flexDirection: 'row', gap: 8, backgroundColor: ghs.gh_status === 'ok' ? t.chip : ghs.gh_status === 'waiting' ? t.goldSoft : t.redSoft, borderRadius: 12, padding: 10 }}>
@@ -308,8 +395,8 @@ export function AdminTenant({ navigation, route }: any) {
 }
 
 // ================= Admin settings =================
-export function AdminSettings({ navigation, onLogout }: any) {
-  const wide = useWide();
+export function AdminSettings({ navigation, route, onLogout }: any) {
+  const wide = useWide(); const focus: string = route?.params?.focus ?? ''; useFocusScroll(focus);
   const { t, pref, setPref } = useTheme(); const toast = useToast(); const confirm = useConfirm();
   const [st, setSt] = useState<any>(null); const [codes, setCodes] = useState<any[]>([]);
   const [old, setOld] = useState(''); const [nw, setNw] = useState(''); const [busy, setBusy] = useState('');
@@ -358,8 +445,8 @@ export function AdminSettings({ navigation, onLogout }: any) {
           <T s="mut" size={12}>One-time step so Instagram & Facebook send new DMs and button taps to ShriTech instantly. The App secret is saved only on the server.</T>
           {fl?.last_event ? <T size={12}>Last message received: {dateStr(fl.last_event, true)} · {timeStr(fl.last_event)}</T> : null}
           {fl?.connect_note ? <View style={{ backgroundColor: t.goldSoft, borderRadius: 12, padding: 10 }}><T size={12}>{fl.connect_note}</T></View> : null}
-          <Field label="Meta App ID" value={appId} onChange={setAppId} keyboard="number-pad" placeholder="e.g. 1234567890123456" />
-          <Field label={fl?.secret_saved ? `App secret (saved ${fl.secret_hint}) — leave empty to keep` : 'App secret'} value={appSecret} onChange={setAppSecret} secure placeholder="32 letters / numbers" />
+          <Field label="Meta App ID" value={appId} onChange={setAppId} keyboard="number-pad" placeholder="e.g. 1234567890123456" fieldId="meta_app_id" error={focus === 'meta_app_id'} />
+          <Field label={fl?.secret_saved ? `App secret (saved ${fl.secret_hint}) — leave empty to keep` : 'App secret'} value={appSecret} onChange={setAppSecret} secure placeholder="32 letters / numbers" fieldId="meta_app_secret" error={focus === 'meta_app_secret'} />
           <Btn title={fl?.connected_at ? 'Save & reconnect' : 'Save & connect'} icon="flash-outline" onPress={saveFlow} loading={busy === 'flow'} disabled={!appId.trim() || (!appSecret.trim() && !fl?.secret_saved)} />
           {flRes ? (
             <View style={{ gap: 6, backgroundColor: t.card2, borderRadius: 14, padding: 12 }}>
@@ -369,10 +456,10 @@ export function AdminSettings({ navigation, onLogout }: any) {
             </View>
           ) : null}
           <Steps title="Where to find App ID & App secret" steps={[
-            'Open developers.facebook.com/apps on a laptop and open your ShriTech app (the one used for the Page token).',
+            'Open developers.facebook.com/apps on a laptop and open your ShriTech app. It must be the same app the Page token was made in.',
             'Left menu: App settings → Basic.',
-            'Copy “App ID”. Click “Show” next to “App secret”, enter your Facebook password, copy it.',
-            'Paste both here and tap “Save & connect”. Then open each business → “Connect this Page for chat flow”.',
+            'Copy “App ID”. Next to “App secret”, click Show, enter your Facebook password, then click the copy icon. Don’t retype it.',
+            'Paste both here and tap “Save & connect”. If Facebook shows an error, fix the field outlined in red and save again.',
           ]} />
           <Press onPress={() => setShowManual(!showManual)} haptic={false}><T w="s" size={12} c={t.green}>{showManual ? '▾' : '▸'} If “connect” shows a problem: manual webhook details</T></Press>
           {showManual && fl ? (
@@ -395,7 +482,7 @@ export function AdminSettings({ navigation, onLogout }: any) {
           </View>
           <T s="mut" size={12}>Used to connect each client’s own GitHub repository and save their reels there. Saved only on the server — never shown again.</T>
           {gh?.saved ? <T size={12}>Account: <T w="b" size={12}>{gh.login}</T> · key {gh.hint}{gh.saved_at ? ' · saved ' + dateStr(gh.saved_at, true) : ''}</T> : null}
-          <Field label={gh?.saved ? 'Replace key (optional)' : 'Paste GitHub key'} value={ghTok} onChange={setGhTok} secure placeholder="ghp_…" />
+          <Field label={gh?.saved ? 'Replace key (optional)' : 'Paste GitHub key'} value={ghTok} onChange={setGhTok} secure placeholder="ghp_…" fieldId="gh_token" error={focus === 'gh_token'} />
           <Btn title="Save & check key" icon="key-outline" onPress={saveGh} loading={busy === 'gh'} disabled={ghTok.trim().length < 20} />
           <Steps title="How to make the key (once)" steps={[
             'Log in to GitHub as shritechservices → profile photo → Settings.',
