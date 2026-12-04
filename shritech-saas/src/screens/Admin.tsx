@@ -149,10 +149,8 @@ export function AdminHome({ navigation }: any) {
       </View>
       <Rise>
         <Card style={{ gap: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}><Ionicons name="pulse" size={20} color={t.green} /><T w="b" size={16}>Health check</T></View>
-            <Btn small title={hRows ? 'Run again' : 'Run health check'} icon="pulse" onPress={doHealth} loading={hBusy} />
-          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Ionicons name="pulse" size={20} color={t.green} /><T w="b" size={16}>Health check</T></View>
+          <Btn title={hRows ? 'Run again' : 'Run health check'} icon="pulse" onPress={doHealth} loading={hBusy} />
           {hRows ? (
             <>
               <T s="mut" size={12}>{hRows.filter((r) => r.ok === false).length} problem(s) · {hRows.filter((r) => r.ok === true).length} working. Tap a red or gold line to open the exact field.</T>
